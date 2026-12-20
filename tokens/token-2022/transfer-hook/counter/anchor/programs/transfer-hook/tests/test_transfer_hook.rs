@@ -28,6 +28,7 @@ use {
     solana_message::{Message, VersionedMessage},
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
+    transfer_hook::CounterAccount,
 };
 
 const DECIMALS: u8 = 9;
@@ -135,11 +136,7 @@ fn setup() -> Env {
     Env { svm, payer, mint, source_token, destination_token, extra_account_meta_list, counter }
 }
 
-#[test]
-fn transfer_invokes_the_hook_with_the_counter_account() {
-    let mut env = setup();
-    let amount = 10u64.pow(DECIMALS as u32);
-
+fn transfer_ix(env: &Env, amount: u64) -> Instruction {
     let mut transfer = spl_token_2022::instruction::transfer_checked(
         &TOKEN_2022_PROGRAM_ID,
         &env.source_token,
@@ -156,12 +153,37 @@ fn transfer_invokes_the_hook_with_the_counter_account() {
         AccountMeta::new_readonly(transfer_hook::id(), false),
         AccountMeta::new_readonly(env.extra_account_meta_list, false),
     ]);
+    transfer
+}
 
+fn stored_count(svm: &LiteSVM, counter: &Pubkey) -> u64 {
+    let account = svm.get_account(counter).unwrap();
+    CounterAccount::try_deserialize(&mut account.data.as_slice()).unwrap().counter
+}
+
+#[test]
+fn transfer_invokes_the_hook_with_the_counter_account() {
+    let mut env = setup();
+    let amount = 10u64.pow(DECIMALS as u32);
+
+    let transfer = transfer_ix(&env, amount);
     let logs = send(&mut env.svm, &[transfer], &env.payer, &[&env.payer]).unwrap();
     assert!(logs.iter().any(|log| log.contains("This token has been transferred 1 times")));
 
     assert_eq!(balance(&env.svm, &env.destination_token), amount);
     assert_eq!(balance(&env.svm, &env.source_token), 99 * amount);
+}
+
+#[test]
+fn every_transfer_is_counted() {
+    let mut env = setup();
+    assert_eq!(stored_count(&env.svm, &env.counter), 0);
+
+    for transfers in 1..=3 {
+        let transfer = transfer_ix(&env, 1);
+        send(&mut env.svm, &[transfer], &env.payer, &[&env.payer]).unwrap();
+        assert_eq!(stored_count(&env.svm, &env.counter), transfers);
+    }
 }
 
 #[test]

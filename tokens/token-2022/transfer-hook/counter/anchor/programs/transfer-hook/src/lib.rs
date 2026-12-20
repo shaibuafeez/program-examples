@@ -72,6 +72,7 @@ pub mod transfer_hook {
             .counter
             .checked_add(1)
             .ok_or(TransferError::AmountTooBig)?;
+        ctx.accounts.counter_account.counter = count;
 
         msg!("This token has been transferred {} times", count);
 
@@ -153,11 +154,11 @@ pub struct TransferHook<'info> {
     /// CHECK: ExtraAccountMetaList Account,
     #[account(seeds = [b"extra-account-metas", mint.key().as_ref()], bump)]
     pub extra_account_meta_list: UncheckedAccount<'info>,
-    #[account(seeds = [b"counter"], bump)]
+    #[account(mut, seeds = [b"counter"], bump)]
     pub counter_account: Account<'info, CounterAccount>,
 }
 
 #[account]
 pub struct CounterAccount {
-    counter: u64,
+    pub counter: u64,
 }
